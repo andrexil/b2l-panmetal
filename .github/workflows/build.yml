@@ -1,0 +1,74 @@
+name: Build
+
+# PanMetal for macOS 26 arm64e on a standard GitHub-hosted macOS runner (free for public repositories).
+# Output: a workflow artifact with libpanmetal.dylib, libhakiosmetal.dylib and B2LPanMetal.bundle.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MESA_VERSION: 25.0.7
+  MESA_SHA256: 592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode and the macOS SDK
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-path
+          xcrun --sdk macosx --show-sdk-version
+
+      - name: Probe this clang's arm64e pointer-auth flags
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          printf 'int f(int (*g)(void)) { return g() + 1; }\n' > "$RUNNER_TEMP/p.c"
+          chosen=""
+          for flags in "-fno-ptrauth-returns -fno-ptrauth-calls" \
+                       "-Xclang -fno-ptrauth-returns -Xclang -fno-ptrauth-calls"; do
+            if xcrun --sdk macosx clang -target arm64e-apple-macos26.0 -isysroot "$sdk" $flags \
+                 -c "$RUNNER_TEMP/p.c" -o "$RUNNER_TEMP/p.o" 2>"$RUNNER_TEMP/p.err"; then
+              if ! xcrun otool -tv "$RUNNER_TEMP/p.o" | grep -qE 'retab|pacibsp'; then chosen="$flags"; break; fi
+              echo "accepted but still signs returns: $flags"
+            else
+              echo "rejected: $flags: $(head -1 "$RUNNER_TEMP/p.err")"
+            fi
+          done
+          [ -n "$chosen" ] || { echo "no flag set stops signed returns"; exit 1; }
+          echo "pointer-auth flags: $chosen"
+          echo "B2L_PTRAUTH_FLAGS=$chosen" >> "$GITHUB_ENV"
+
+      - name: Mesa source (headers for milestone 0)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -sL --fail -o mesa.tar.xz "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz"
+          echo "$MESA_SHA256  mesa.tar.xz" | shasum -a 256 -c --quiet
+          tar xJf mesa.tar.xz
+          echo "MESA_SRC=$RUNNER_TEMP/mesa-$MESA_VERSION" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          O="$RUNNER_TEMP/panmetal" bash scripts/build.sh
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/panmetal-macos.tar.gz" panmetal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panmetal-macos-${{ github.sha }}
+          path: ${{ runner.temp }}/panmetal-macos.tar.gz
+          retention-days: 30
