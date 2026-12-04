@@ -9,13 +9,15 @@ as libraries. See [docs/design.md](docs/design.md).
 
 ## Status
 
-**Milestone 0, untested on hardware.** The device opens the kernel's GPU service, names itself and owns GPU buffers.
-Every other call refuses with a logged reason, so the first WindowServer run lists exactly what it needs, in order.
+macOS 26.5 WindowServer loads the driver, opens the Mali through it and presents frames to the panel (milestone 0,
+on the phone). Milestone 1 adds textures; drawing (milestone 2) is next. Calls not implemented yet refuse with a
+logged reason, so each run lists what WindowServer asks for next.
 
 | # | Milestone | State |
 | --- | --- | --- |
-| 0 | Device shell: GPU service, buffers; everything else refused and logged | written |
-| 1 | Textures (incl. IOSurface), samplers, clears and blits | — |
+| 0 | Device shell: GPU service, buffers, macOS-only device properties; everything else refused and logged | on the phone |
+| 1 | Textures in GPU memory (incl. IOSurface import), CPU read/write, samplers | written |
+| 1b | Clears and blits on the GPU | — |
 | 2 | Render pipelines (Apple AIR shaders → NIR → Bifrost), draws batched per pass, load/store actions | — |
 | 3 | Compute, fences/shared events, cross-process surface barriers | — |
 | 4 | Speed: shader cache, per-command-buffer memory pools, AFBC | — |
